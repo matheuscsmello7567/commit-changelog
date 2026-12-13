@@ -19,6 +19,8 @@ _SEMVER = re.compile(
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
 _LABEL = re.compile(r"[A-Za-z][0-9A-Za-z-]*")
+# Far beyond any real version; keeps int() away from Python's 4300-digit limit.
+_MAX_LENGTH = 256
 
 
 class Bump(IntEnum):
@@ -39,6 +41,8 @@ class SemVer:
 
     @classmethod
     def parse(cls, text: str) -> SemVer | None:
+        if len(text) > _MAX_LENGTH:
+            return None
         match = _SEMVER.fullmatch(text)
         if match is None:
             return None

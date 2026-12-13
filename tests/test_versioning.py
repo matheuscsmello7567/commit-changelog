@@ -137,3 +137,8 @@ def test_comparison_operators() -> None:
     assert high >= low
     assert high.core == high
     assert not high.is_prerelease
+
+
+def test_absurdly_long_versions_are_rejected_not_crashing() -> None:
+    assert SemVer.parse("1" * 5000 + ".0.0") is None
+    assert SemVer.parse("1.0.0-" + "1" * 5000) is None
