@@ -122,8 +122,8 @@ def test_output_is_deterministic() -> None:
         ("plain text", "plain text"),
         ("<script>alert(1)</script>", r"\<script\>alert(1)\</script\>"),
         ('<img src=x onerror="alert(1)">', r'\<img src=x onerror="alert(1)"\>'),
-        ("[click](https://evil.example)", r"\[click\](https://evil.example)"),
-        ("![x](https://evil.example/t.png)", r"\!\[x\](https://evil.example/t.png)"),
+        ("[click](https://evil.example)", "\\[click\\](https:\u200b//evil.example)"),
+        ("![x](https://evil.example/t.png)", "\\!\\[x\\](https:\u200b//evil.example/t.png)"),
         ("**bold** _it_ ~~s~~ `code`", r"\*\*bold\*\* \_it\_ \~\~s\~\~ \`code\`"),
         ("a | b", r"a \| b"),
         ("&amp; &#60;", r"\&amp; \&\#60;"),
@@ -139,6 +139,12 @@ def test_output_is_deterministic() -> None:
         ("bidi \u202egnp.exe\u202c", "bidi gnp.exe"),
         ("zero\u200bwidth\ufeff", "zerowidth"),
         ("  padded  ", "padded"),
+        ("see https://evil.example/login", "see https:\u200b//evil.example/login"),
+        ("see HTTP://evil.example", "see HTTP:\u200b//evil.example"),
+        ("see www.evil.example", "see www\u200b.evil.example"),
+        ("cost $x^2$", r"cost \$x^2\$"),
+        ("ok" + "".join(chr(0xE0000 + ord(c)) for c in "hidden"), "ok"),
+        ("a\u061cb\u3164c\ufe0f\U000e0100d\u034fe\u180ef", "abcdef"),
     ],
 )
 def test_escape_neutralizes_untrusted_text(text: str, expected: str) -> None:
@@ -157,4 +163,4 @@ def test_malicious_commit_cannot_inject_structure() -> None:
     )
     assert "\n## " not in notes
     assert re.search(r"(?<!\\)<", notes) is None
-    assert "**a\\](https://x):**" in notes
+    assert "**a\\](https:\u200b//x):**" in notes
