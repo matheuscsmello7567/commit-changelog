@@ -1,12 +1,18 @@
 # Weekly updates for the CI actions and the uv.lock dev toolchain.
 # (commit-changelog has no runtime dependencies.)
+# cooldown: wait 7 days before proposing a new release, so a hijacked version is
+# usually yanked before it reaches this repo (supply-chain defense).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7

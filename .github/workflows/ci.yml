@@ -1,6 +1,7 @@
 # Jobs:
 #   detect / python -> uv + mypy + pytest on Linux and Windows, every supported Python
-#   hygiene         -> pre-commit: whitespace, yaml/json, private keys, ruff
+#   hygiene         -> pre-commit (whitespace, yaml/json, private keys, ruff) and zizmor
+#                      (GitHub Actions security lint: unpinned actions, injection, permissions)
 #   dogfood         -> CHANGELOG.md must equal what this tool generates from the history
 #   action          -> runs the composite action from this checkout and checks its outputs
 # Actions are pinned to full commit SHAs; Dependabot keeps them current.
@@ -34,6 +35,10 @@ jobs:
           persist-credentials: false
       - name: pre-commit (whitespace, yaml/json, large files, private keys, ruff)
         run: pipx run pre-commit run --all-files --show-diff-on-failure
+      # Medium and up: the "self-repository" help (uses: $/ instead of ./) is skipped on
+      # purpose, since the local action must run against this checkout's full history.
+      - name: zizmor (workflow security)
+        run: pipx run zizmor==1.33.1 --offline --min-severity medium .
 
   python:
     needs: detect
