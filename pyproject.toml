@@ -57,8 +57,9 @@ addopts = [
     "--cov-fail-under=100",
 ]
 
-[tool.coverage.report]
-exclude_also = ["if __name__ == .__main__.:"]
+[tool.coverage.run]
+# Exercised in a subprocess by tests/test_cli.py::test_module_entry_point.
+omit = ["*/__main__.py"]
 
 [tool.mypy]
 strict = true
