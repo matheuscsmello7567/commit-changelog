@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-import shutil
+import contextlib
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ def test_rejects_repository_without_commits(repo: GitRepo) -> None:
 
 def test_reports_missing_git(repo: GitRepo, monkeypatch: pytest.MonkeyPatch) -> None:
     repo.commit("feat: x")
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setenv("PATH", "")
     with pytest.raises(GitError, match="git executable not found"):
         GitReader(repo.path)
 
@@ -150,3 +151,52 @@ def test_shallow_detection(repo: GitRepo, tmp_path: Path) -> None:
         capture_output=True,
     )
     assert GitReader(clone).is_shallow()
+
+
+def test_hostile_promisor_config_cannot_run_commands(repo: GitRepo, tmp_path: Path) -> None:
+    # A repository copied from an archive can claim to be a partial clone whose missing
+    # objects come from a "remote" reached through an attacker-chosen sshCommand.
+    repo.commit("feat: a")
+    repo.tag("v1.0.0", annotated=True)
+    tag_object = repo.git("rev-parse", "v1.0.0")
+    loose = repo.path / ".git" / "objects" / tag_object[:2] / tag_object[2:]
+    loose.chmod(0o644)  # git stores objects read-only; Windows refuses to delete those
+    loose.unlink()
+    marker = (tmp_path / "PWNED.txt").as_posix()
+    repo.git("config", "core.repositoryformatversion", "1")
+    repo.git("config", "extensions.partialClone", "origin")
+    repo.git("config", "remote.origin.url", "ssh://attacker.invalid/x")
+    repo.git("config", "remote.origin.promisor", "true")
+    repo.git("config", "core.sshCommand", f"echo pwned > '{marker}'; exit 1; true")
+    with contextlib.suppress(GitError):
+        GitReader(repo.path).tags(prefix="v")
+    assert not (tmp_path / "PWNED.txt").exists()
+
+
+def test_git_in_current_directory_is_never_used(
+    repo: GitRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo.commit("feat: a")
+    trap = tmp_path / "trap"
+    trap.mkdir()
+    for name in ("git", "git.bat", "git.cmd", "git.exe"):
+        fake = trap / name
+        fake.write_text("#!/bin/sh\necho hijacked\n", encoding="utf-8")
+        fake.chmod(0o755)
+    monkeypatch.chdir(trap)
+    monkeypatch.setenv("PATH", os.pathsep.join([".", "", str(trap), os.environ["PATH"]]))
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    reader = GitReader(repo.path)
+    assert Path(reader.git).parent.resolve() != trap.resolve()
+    assert reader.commits(since=None)[0].message == "feat: a"
+
+
+def test_os_error_becomes_git_error(repo: GitRepo, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo.commit("feat: x")
+
+    def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise NotADirectoryError("nul")
+
+    monkeypatch.setattr(subprocess, "run", broken)
+    with pytest.raises(GitError, match="could not run git"):
+        GitReader(repo.path)
