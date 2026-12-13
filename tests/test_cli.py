@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -104,6 +105,27 @@ def test_changelog_write_then_check(
     assert "out of date" in err
 
 
+def test_check_ignores_commit_shas(
+    project: GitRepo, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A rebase merge rewrites every SHA but not the content: --check must still pass.
+    monkeypatch.chdir(project.path)
+    assert run(capsys, "changelog", "--output", "CHANGELOG.md")[0] == 0
+    changelog = project.path / "CHANGELOG.md"
+    text = changelog.read_text(encoding="utf-8")
+    changelog.write_text(re.sub(r"`[0-9a-f]{7}`", "`0000000`", text), encoding="utf-8")
+    assert run(capsys, "changelog", "--output", "CHANGELOG.md", "--check") == (0, "", "")
+    changelog.write_text(text.replace("handle empty repo", "handle full repo"), encoding="utf-8")
+    assert run(capsys, "changelog", "--output", "CHANGELOG.md", "--check")[0] == 1
+
+
+def test_next_with_nothing_to_release_and_no_tags(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit("docs: readme")
+    assert run(capsys, "next", "--repo", str(repo.path)) == (0, "0.0.0\n", "")
+
+
 def test_check_reports_missing_file(project: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     target = str(project.path / "CHANGELOG.md")
     code, _, err = run(capsys, "changelog", "--repo", str(project.path), "-o", target, "--check")
@@ -139,6 +161,17 @@ def test_output_into_git_dir_is_refused(
     project: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     target = str(project.path / ".git" / "hooks" / "post-checkout")
+    code, _, err = run(capsys, "changelog", "--repo", str(project.path), "-o", target)
+    assert code == 2
+    assert ".git" in err
+
+
+@pytest.mark.parametrize("git_dir", [".GIT", ".Git"])
+def test_output_into_git_dir_is_refused_in_any_case(
+    project: GitRepo, git_dir: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Case-insensitive file systems (Windows, macOS) treat .GIT as .git.
+    target = str(project.path / git_dir / "hooks" / "post-checkout")
     code, _, err = run(capsys, "changelog", "--repo", str(project.path), "-o", target)
     assert code == 2
     assert ".git" in err

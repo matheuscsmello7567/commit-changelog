@@ -19,6 +19,12 @@ from commit_changelog.render import LOCALES, MarkdownRenderer
 from commit_changelog.service import ChangelogService, UnknownTagError
 
 _PREFIX = re.compile(r"(?:[A-Za-z0-9][A-Za-z0-9._/-]{0,63})?")
+_SHA_REFERENCE = re.compile(r"\(`[0-9a-f]{7}`\)$", re.MULTILINE)
+
+
+def _without_shas(text: str) -> str:
+    """CHANGELOG content minus commit SHAs, which a rebase merge rewrites."""
+    return _SHA_REFERENCE.sub("(`sha`)", text)
 
 
 class UsageError(Exception):
@@ -76,7 +82,7 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument(
                 "--check",
                 action="store_true",
-                help="do not write: exit 1 if --output is not up to date",
+                help="do not write: exit 1 if --output is not up to date (SHAs ignored)",
             )
     return parser
 
@@ -91,7 +97,8 @@ def _output_path(raw: str, root: Path) -> Path:
         relative = resolved.relative_to(root)
     except ValueError:
         raise UsageError(f"--output must be inside the repository ({root})") from None
-    if relative.parts[:1] == (".git",):
+    # casefold: Windows and macOS file systems treat .GIT as .git.
+    if relative.parts and relative.parts[0].casefold() == ".git":
         raise UsageError("--output must not point inside .git")
     if not resolved.parent.is_dir():
         raise UsageError(f"directory {resolved.parent} does not exist")
@@ -147,7 +154,7 @@ def _run(args: argparse.Namespace) -> int:
     target = _output_path(args.output, reader.root)
     if args.check:
         current = target.read_text(encoding="utf-8") if target.is_file() else None
-        if current != document:
+        if current is None or _without_shas(current) != _without_shas(document):
             print(
                 f"commit-changelog: {target.name} is out of date;"
                 " run commit-changelog changelog --output to update it",
