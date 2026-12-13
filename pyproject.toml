@@ -33,7 +33,7 @@ Issues = "https://github.com/matheuscsmello7567/commit-changelog/issues"
 commit-changelog = "commit_changelog.cli:main"
 
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
