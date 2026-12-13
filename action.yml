@@ -1,0 +1,83 @@
+# Composite action: no container, no install step, no dependencies. It runs the
+# package straight from the action's own checkout with the runner's python3 (3.10+).
+#
+# Security: every input reaches the script through an environment variable, never
+# through ${{ }} inside `run:`, so an input cannot inject shell code. Outputs are
+# SemVer strings, an enum and a file path: commit text never reaches GITHUB_OUTPUT.
+name: commit-changelog
+description: Release notes and the next semantic version from Conventional Commits. Zero dependencies, English or Portuguese.
+author: matheuscsmello7567
+branding:
+  icon: file-text
+  color: blue
+
+inputs:
+  tag:
+    description: Release tag to describe (e.g. github.ref_name on a tag push). Empty means the unreleased work since the last tag.
+    required: false
+    default: ""
+  lang:
+    description: Language of the notes, en or pt.
+    required: false
+    default: en
+  tag-prefix:
+    description: Release tags are <prefix><version>. Use an empty string for bare versions.
+    required: false
+    default: v
+  pre:
+    description: Pre-release label for the next version, e.g. rc gives 1.2.0-rc.1. Empty means a stable version.
+    required: false
+    default: ""
+  path:
+    description: Path of the repository. Check it out with fetch-depth 0 so tags and history are present.
+    required: false
+    default: "."
+
+outputs:
+  version:
+    description: Suggested next version, without the prefix (e.g. 1.3.0).
+    value: ${{ steps.run.outputs.version }}
+  current:
+    description: Latest release version found, empty when there is no tag yet.
+    value: ${{ steps.run.outputs.current }}
+  bump:
+    description: none, patch, minor or major.
+    value: ${{ steps.run.outputs.bump }}
+  notes-file:
+    description: Path of a Markdown file with the release notes.
+    value: ${{ steps.run.outputs.notes-file }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        CC_TAG: ${{ inputs.tag }}
+        CC_LANG: ${{ inputs.lang }}
+        CC_PREFIX: ${{ inputs.tag-prefix }}
+        CC_PRE: ${{ inputs.pre }}
+        CC_PATH: ${{ inputs.path }}
+        PYTHONPATH: ${{ github.action_path }}/src
+        PYTHONIOENCODING: utf-8
+      run: |
+        set -euo pipefail
+        common=(--repo "$CC_PATH" --tag-prefix "$CC_PREFIX")
+        next_args=("${common[@]}" --json)
+        if [ -n "$CC_PRE" ]; then next_args+=(--pre "$CC_PRE"); fi
+        notes_args=("${common[@]}" --lang "$CC_LANG")
+        if [ -n "$CC_TAG" ]; then notes_args+=(--tag "$CC_TAG"); fi
+
+        plan="$(python3 -m commit_changelog next "${next_args[@]}")"
+        notes_file="${RUNNER_TEMP}/commit-changelog-notes.md"
+        python3 -m commit_changelog notes "${notes_args[@]}" > "$notes_file"
+
+        python3 -c '
+        import json, sys
+        plan = json.loads(sys.argv[1])
+        print("version=" + plan["next"])
+        print("current=" + (plan["current"] or ""))
+        print("bump=" + plan["bump"])
+        ' "$plan" >> "$GITHUB_OUTPUT"
+        echo "notes-file=${notes_file}" >> "$GITHUB_OUTPUT"
+        cat "$notes_file" >> "$GITHUB_STEP_SUMMARY"
