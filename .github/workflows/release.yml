@@ -1,6 +1,6 @@
-# On a version tag, publish a GitHub Release whose notes this repository's own
-# action generates from the Conventional Commits since the previous tag.
-# Only this job can write, and only to releases/contents of this repository.
+# On a version tag on main: run the tests, then publish a GitHub Release whose notes
+# this repository's own action generates from the Conventional Commits since the
+# previous tag. Only the publish job can write, and only to this repository.
 name: Release
 
 on:
@@ -10,7 +10,38 @@ on:
 permissions: {}
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: false # never release from a cache another ref wrote
+      - name: Tag must be on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::tag ${GITHUB_REF_NAME} points to a commit that is not on main"
+            exit 1
+          fi
+      - name: Tag must match the package version
+        run: |
+          version="$(uv version --short)"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package version ${version}"
+            exit 1
+          fi
+      - run: uv sync --locked
+      - run: uv run mypy
+      - run: uv run pytest
+
   release:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub Release
