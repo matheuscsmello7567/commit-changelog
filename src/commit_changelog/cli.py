@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -154,7 +155,10 @@ def _run(args: argparse.Namespace) -> int:
             )
             return 1
         return 0
-    target.write_text(document, encoding="utf-8", newline="\n")
+    # O_NOFOLLOW (POSIX) closes the gap between the symlink check above and this write.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    with open(os.open(target, flags, 0o644), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(document)
     return 0
 
 
