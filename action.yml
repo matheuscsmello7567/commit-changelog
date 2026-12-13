@@ -2,8 +2,10 @@
 # package straight from the action's own checkout with the runner's python3 (3.10+).
 #
 # Security: every input reaches the script through an environment variable, never
-# through ${{ }} inside `run:`, so an input cannot inject shell code. Outputs are
-# SemVer strings, an enum and a file path: commit text never reaches GITHUB_OUTPUT.
+# through ${{ }} inside `run:`, so an input cannot inject shell code. Python runs from
+# the action's own src/ with PYTHONSAFEPATH, so a json.py or commit_changelog/ planted
+# in the workspace (say, by a pull request) is never imported. Outputs are SemVer
+# strings, an enum and a file path: commit text never reaches GITHUB_OUTPUT.
 name: commit-changelog
 description: Release notes and the next semantic version from Conventional Commits. Zero dependencies, English or Portuguese.
 author: matheuscsmello7567
@@ -59,10 +61,14 @@ runs:
         CC_PRE: ${{ inputs.pre }}
         CC_PATH: ${{ inputs.path }}
         PYTHONPATH: ${{ github.action_path }}/src
+        PYTHONSAFEPATH: "1"
         PYTHONIOENCODING: utf-8
       run: |
         set -euo pipefail
-        common=(--repo "$CC_PATH" --tag-prefix "$CC_PREFIX")
+        repo="$(cd "$CC_PATH" && pwd -P)"
+        # Never let Python import from the workspace: run from the action's own code.
+        cd "$GITHUB_ACTION_PATH/src"
+        common=(--repo "$repo" --tag-prefix "$CC_PREFIX")
         next_args=("${common[@]}" --json)
         if [ -n "$CC_PRE" ]; then next_args+=(--pre "$CC_PRE"); fi
         notes_args=("${common[@]}" --lang "$CC_LANG")
